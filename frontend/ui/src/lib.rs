@@ -5,7 +5,8 @@ mod workspace;
 
 use folder_api::{FolderAction, FolderView, MemberFolder};
 use leptos::ev::{Event, SubmitEvent};
-use leptos::html::Dialog;
+use leptos::html::{Dialog, Input};
+use leptos::leptos_dom::helpers::request_animation_frame;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos::web_sys::HtmlInputElement;
@@ -43,8 +44,13 @@ pub fn App() -> impl IntoView {
         <Stylesheet id="leptos" href="/pkg/bpm-appellete.css"/>
         <Title text="BPM Appellete"/>
         <Router>
+            <header class="app-bar">
+                <div class="app-bar-inner">
+                    <span class="brand-icon"><Icon name="folder-open"/></span>
+                    <span class="wordmark">"BPM Appellete"</span>
+                </div>
+            </header>
             <main class="workspace">
-                <p class="wordmark">"BPM Appellete"</p>
                 <Routes fallback=|| view! { <h1>"Open your team link"</h1> }>
                     <Route path=path!("/") view=TeamLink/>
                     <Route path=path!("/team/:key") view=FolderPage/>
@@ -52,6 +58,13 @@ pub fn App() -> impl IntoView {
                 </Routes>
             </main>
         </Router>
+    }
+}
+
+#[component]
+pub(crate) fn Icon(name: &'static str) -> impl IntoView {
+    view! {
+        <span class="icon" aria-hidden="true" style=format!("--icon-url: url(/icons/{name}.svg)")></span>
     }
 }
 
@@ -72,6 +85,7 @@ fn FolderPage() -> impl IntoView {
     let busy = RwSignal::new(true);
     let error = RwSignal::new(None::<String>);
     let dialog = NodeRef::<Dialog>::new();
+    let pin_input = NodeRef::<Input>::new();
 
     let send = move |action| {
         if busy.get_untracked() {
@@ -139,9 +153,17 @@ fn FolderPage() -> impl IntoView {
 
     Effect::new(move |_| {
         let should_open = modal_open();
+        let in_progress = busy.get();
         if let Some(dialog) = dialog.get() {
-            if should_open && !dialog.open() {
-                let _ = dialog.show_modal();
+            if should_open && !in_progress {
+                if !dialog.open() {
+                    let _ = dialog.show_modal();
+                }
+                if let Some(input) = pin_input.get() {
+                    request_animation_frame(move || {
+                        let _ = input.focus();
+                    });
+                }
             } else if !should_open && dialog.open() {
                 dialog.close();
             }
@@ -166,27 +188,30 @@ fn FolderPage() -> impl IntoView {
     };
 
     view! {
-        <div aria-busy=busy>
-            <div class="dashboard-heading">
+        <div class="dashboard" aria-busy=busy>
+            <header class="folder-header dashboard-heading">
                 <h1>"Team folders"</h1>
-                <div class="folder-search">
-                    <label for="folder-search">"Search folders"</label>
+                <div class="search-control">
+                    <label class="visually-hidden" for="folder-search">"Search folders"</label>
+                    <Icon name="search"/>
                     <input
                         id="folder-search"
                         type="search"
+                        placeholder="Search folders"
+                        autocomplete="off"
                         prop:value=search
                         on:input=move |event| search.set(event_target_value(&event))
                     />
                 </div>
-            </div>
+            </header>
 
             <Show when=move || busy.get() && folders.read().is_empty()>
-                <p role="status">"Loading folders…"</p>
+                <p class="surface-message" role="status">"Loading folders…"</p>
             </Show>
             <Show when=move || !folders.read().is_empty() && visible_folders.read().is_empty()>
-                <p role="status">"No folders match your search."</p>
+                <p class="surface-message" role="status">"No folders match your search."</p>
             </Show>
-            <ul class="folder-grid" aria-label="Member folders">
+            <ul class="folder-grid" aria-label="Member folders" hidden=move || visible_folders.read().is_empty()>
                 <For
                     each=move || visible_folders.get()
                     key=|folder| folder.member_id.clone()
@@ -197,13 +222,14 @@ fn FolderPage() -> impl IntoView {
                                 <button
                                     class="folder-tile"
                                     type="button"
-                                    disabled=busy
+                                    aria-disabled=move || busy.get().to_string()
                                     on:click=move |_| send(FolderAction::Select {
                                         member_id: member_id.clone(),
                                     })
                                 >
-                                    <span class="folder-icon" aria-hidden="true"></span>
-                                    <span>{folder.display_name}</span>
+                                    <span class="icon-tile"><Icon name="folder"/></span>
+                                    <span class="folder-name">{folder.display_name}</span>
+                                    <span class="folder-chevron"><Icon name="chevron-right"/></span>
                                 </button>
                             </li>
                         }
@@ -224,16 +250,22 @@ fn FolderPage() -> impl IntoView {
                     send(FolderAction::Lock);
                 }
             >
-                <h2 id="pin-title">
-                    {move || if setting_pin() { "Change your PIN" } else if starter() { "Confirm starter PIN" } else { "Unlock folder" }}
-                </h2>
-                <p id="pin-folder" class="pin-folder">{modal_name}</p>
+                <header class="pin-heading">
+                    <span class="icon-tile"><Icon name="lock-keyhole"/></span>
+                    <div>
+                        <h2 id="pin-title">
+                            {move || if setting_pin() { "Change your PIN" } else if starter() { "Confirm starter PIN" } else { "Unlock folder" }}
+                        </h2>
+                        <p id="pin-folder" class="pin-folder">{modal_name}</p>
+                    </div>
+                </header>
                 <form on:submit=submit_pin>
                     <label for="pin">
                         {move || if setting_pin() { "New six-digit PIN" } else if starter() { "Starter PIN" } else { "Six-digit PIN" }}
                     </label>
                     <input
                         id="pin"
+                        node_ref=pin_input
                         name="pin"
                         type="password"
                         inputmode="numeric"
@@ -262,18 +294,16 @@ fn FolderPage() -> impl IntoView {
                             on:input=move |event| confirmation.set(numeric_pin(event, 6))
                         />
                     </Show>
+                    {move || error.get().map(|message| view! { <p class="error" role="alert">{message}</p> })}
                     <div class="modal-actions">
-                        <button type="button" class="secondary" disabled=busy on:click=move |_| send(FolderAction::Lock)>
+                        <button type="button" class="button secondary" disabled=busy on:click=move |_| send(FolderAction::Lock)>
                             "Cancel"
                         </button>
-                        <button type="submit" disabled=busy>
+                        <button type="submit" class="button primary" disabled=busy>
                             {move || if setting_pin() { "Save PIN" } else if starter() { "Continue" } else { "Unlock folder" }}
                         </button>
                     </div>
                 </form>
-                <Show when=modal_open>
-                    {move || error.get().map(|message| view! { <p class="error" role="alert">{message}</p> })}
-                </Show>
             </dialog>
         </div>
     }

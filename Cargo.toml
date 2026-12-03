@@ -27,5 +27,6 @@ lib-package = "frontend"
 site-root = "target/site"
 site-pkg-dir = "pkg"
 style-file = "frontend/style.css"
+assets-dir = "frontend/assets"
 site-addr = "127.0.0.1:3000"
 reload-port = 3001

@@ -333,8 +333,11 @@ async fn room_for_document(tx: &mut SqliteConnection, member_id: &str) -> Result
     .fetch_one(tx)
     .await?;
     if used >= MAX_DOCUMENTS {
-        return Err(conflict(
-            "This folder has reached its 400-document limit, including pending uploads.",
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            format!(
+                "This folder has reached its {MAX_DOCUMENTS}-document limit, including pending uploads."
+            ),
         ));
     }
     Ok(())
@@ -917,12 +920,17 @@ mod tests {
         .execute(&db)
         .await
         .unwrap();
+        let existing_documents = MAX_DOCUMENTS - 1;
         sqlx::query(
-            "WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < 399)
+            "WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < ?)
              INSERT INTO documents (id, member_id, name, name_key, object_key, storage, size, media_type, uploaded_at, updated_at)
              SELECT CAST(n AS TEXT), ?, n || '.txt', n || '.txt', 'test-' || n, 'disk', 1, 'text/plain', 0, 0 FROM rows",
         )
-            .bind(member_id).execute(&db).await.unwrap();
+        .bind(existing_documents)
+        .bind(member_id)
+        .execute(&db)
+        .await
+        .unwrap();
         let state = DocumentState::new(
             AccessState {
                 db,
@@ -941,8 +949,8 @@ mod tests {
             fingerprint: "42".repeat(32),
         };
         let (first, second) = tokio::join!(
-            start(&state, &jar, member_id, file("400.txt"), None, None),
-            start(&state, &jar, member_id, file("401.txt"), None, None),
+            start(&state, &jar, member_id, file("new-a.txt"), None, None),
+            start(&state, &jar, member_id, file("new-b.txt"), None, None),
         );
         assert_ne!(first.is_ok(), second.is_ok());
         let rejected = first.err().or_else(|| second.err()).unwrap();
@@ -958,7 +966,7 @@ mod tests {
         .await
         .is_ok());
         let folder = list(&state, &jar, member_id).await.unwrap();
-        assert_eq!(folder.documents.len(), 399);
+        assert_eq!(folder.documents.len() as i64, existing_documents);
         assert_eq!(
             folder
                 .pending

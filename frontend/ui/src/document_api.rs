@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::folder_api::{FolderError, MemberFolder, TEAM_HEADER};
 
-pub const MAX_DOCUMENTS: i64 = 400;
+pub const MAX_DOCUMENTS: i64 = 1_000;
 pub const MAX_FILE_BYTES: u64 = 1_000_000_000;
 pub const PART_BYTES: u64 = 8 * 1024 * 1024;
 
