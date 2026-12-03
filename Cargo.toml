@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["frontend/ui", "frontend", "backend"]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "z"
+
+[workspace.dependencies]
+leptos = "0.8.2"
+leptos_meta = "0.8.2"
+leptos_router = "0.8.2"
+leptos_axum = "0.8.2"
+axum = "0.8.4"
+console_error_panic_hook = "0.1.7"
+log = "0.4.27"
+serde = { version = "1", features = ["derive"] }
+simple_logger = "5.0.0"
+tokio = { version = "1.45.0", features = ["fs", "macros", "net", "rt-multi-thread"] }
+wasm-bindgen = "0.2.106"
+
+[[workspace.metadata.leptos]]
+name = "bpm-appellete"
+bin-package = "backend"
+lib-package = "frontend"
+site-root = "target/site"
+site-pkg-dir = "pkg"
+style-file = "frontend/style.css"
+site-addr = "127.0.0.1:3000"
+reload-port = 3001
